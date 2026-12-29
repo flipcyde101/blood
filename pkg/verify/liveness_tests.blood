@@ -537,6 +537,26 @@ pub fn decide(m: GraphModel, prop: verify.Property<GraphPred>, mut fair: Vec<ver
     spec.try_liveness_of(found.space.clone(), props, fair, .{ name: "g" })
 }
 
+test "liveness identifies the failed position among identical Eventually operators" {
+    // The only state loops forever with P true and Q false.
+    let model = GraphModel { arcs: [arc(0u8, 0u8, 0u8)], p: 1u64, q: 0u64 }
+    let spec = verify.spec<GraphModel, Node, Hop>(model)
+    let space = spec.explore(.{})
+    let p = verify.Property.Eventually { pred: GraphPred.P }
+    let q = verify.Property.Eventually { pred: GraphPred.Q }
+    let fair: Vec<verify.Fairness<GraphLaw>> = []
+    let first = spec.try_liveness_of(space.clone(), [q, p], fair, .{ name: "goals" })
+    let second = spec.try_liveness_of(space.clone(), [p, q], fair, .{ name: "goals" })
+    let single = spec.try_liveness_of(space, [q], fair, .{ name: "goals" })
+    let assert .Violated { id, detail, witness: .Lasso { cycle, .. }, .. } = first
+    let assert .Violated { id: other, detail: next, witness: .Lasso { cycle: again, .. }, .. } = second
+    assert detail.contains("property 1 of 2") && next.contains("property 2 of 2")
+    assert id == other && id.op == "<>" && id.kind == verify.FailureKind.Liveness
+    assert cycle.len() == 1u64 && cycle == again
+    let assert .Violated { detail: alone, .. } = single
+    assert alone == "goals <> breaks: a 1-step cycle entered 0 steps in runs forever"
+}
+
 test "a state left once is no cycle: <>[]P and []<>P hold where the only loop is settled" {
     let none: Vec<verify.Fairness<GraphLaw>> = []
     let settles: GraphModel = GraphModel { arcs: [arc(0u8, 1u8, 0u8), arc(1u8, 1u8, 0u8)], p: 2u64, q: 0u64 }
@@ -759,6 +779,16 @@ test "a folded cycle that closes but starves a worker its replay keeps ready is 
     let live: verify.Proof<PhaseAct> = fspec.try_liveness(folded.space.clone(), .{ name: "phase" })
     let assert .Unknown { detail, .. } = live
     assert detail == "phase []<> breaks only after folding symmetric states: the quotient cycle's concrete run is unfair or keeps the property"
+
+    // Idle holds at the root, but repeated visits to Idle are inconclusive after folding.
+    let goals: Vec<verify.Property<PhasePred>> = [
+        .Eventually { pred: .Idle },
+        .AlwaysEventually { pred: .Idle },
+    ]
+    let fair: Vec<verify.Fairness<PhaseLaw>> = [.Weak { law: .StepA }, .Weak { law: .StepB }]
+    let both = fspec.try_liveness_of(folded.space, goals, fair, .{ name: "phase" })
+    let assert .Unknown { reason: .FoldedLiveness, detail: why } = both
+    assert why == "property 2 of 2: ${detail}"
 }
 
 // --- S2 adversarial duplicate/out-of-range law_bit tests ---

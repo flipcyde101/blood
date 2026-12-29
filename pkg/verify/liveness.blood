@@ -819,7 +819,17 @@ priv fn liveness_in<M: Model<S, A> + Temporal<S, A, P, K>, C: SymmetryMode<M, S>
     let n: u64 = g.states.len()
     let lv: Live<A> = live_of<M, S, A, P, K, C>(m, g, csr, n, weak, strong)
     for j in 0..props.len() {
-        if decide_property<M, S, A, P, K, C>(name, m, g, mut lv, props[j]) is .Some(value) { return value }
+        if decide_property<M, S, A, P, K, C>(name, m, g, mut lv, props[j]) is .Some(value) {
+            if props.len() == 1u64 { return value }
+            let position = "property ${j + 1u64} of ${props.len()}"
+            return match move value {
+                .Violated { id, detail, witness, secondary } => .Violated {
+                    id, detail: "${position}: ${detail}", witness, secondary,
+                },
+                .Unknown { reason, detail } => .Unknown { reason, detail: "${position}: ${detail}" },
+                other => other,
+            }
+        }
     }
     if !g.symmetry {
         Proof.Proved { stats: ProofStats.Graph { states: lv.reach_states, edges: lv.reach_edges, depth: lv.reach_depth, folded: 0, sccs: lv.sccs, fair: lv.fair } }
@@ -856,6 +866,8 @@ priv fn try_liveness_spec<M: Model<S, A> + Temporal<S, A, P, K>, S: std.Clone + 
 
 /// Decides explicit temporal properties `props` under fairness laws `fair` over an already
 /// explored `Space` matching `s`'s symmetry mode `C`, returning the pure `Proof`.
+/// With multiple properties, a violation or inconclusive result for one property names its
+/// one-based position in `props`. The failure id keeps the original suite and operator.
 ///
 /// Precondition failures return `Unknown` (`.EmptyProperties`, `.IncompleteSpace`, or
 /// `.InvalidSpec` for fairness law bits above 63) or `Violated` (`FailureKind.DuplicateLawBit`
