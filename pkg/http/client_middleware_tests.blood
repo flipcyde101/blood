@@ -394,6 +394,15 @@ test "retry classification predicates and Retry-After parser handle strict edge 
     assert parse_retry_after_secs("99999999999999999999999") is .None
 }
 
+test "Retry-After seconds trim only spaces and horizontal tabs" {
+    assert parse_retry_after_secs(" \t30\t ") == .Some(30u64)
+    assert parse_retry_after_secs("\r\n30\x0c") is .None
+    assert parse_retry_after_secs("\n10") is .None
+    assert parse_retry_after_secs("10\r") is .None
+    assert parse_retry_after_secs("\x0c5") is .None
+    assert parse_retry_after_secs("\x0b5") is .None
+}
+
 priv fn mw_resp_err_for(method: Method, status: u16, move kind: ResponseError) -> ClientError {
     client_test_resp_err(method, "https://example.com/x", status, move kind)
 }
