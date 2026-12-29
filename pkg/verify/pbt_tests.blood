@@ -363,6 +363,47 @@ test "replay mode ignores trials and regress and maps pass, fail, malformed, dri
     assert verify.check(replay: ok_tok) { mut t => let _ = t.uint_span(0u64, 10u64); t.reject(); true } is verify.Proof.Unknown { reason: .AllRejected, .. }
 }
 
+test "named replay rejects another suite before calling the property" {
+    let token = std.tape.replay_token("reader", 7u64, [3u64])
+    let calls: u64 = 0u64
+    let replay = verify.check(name: "writer", replay: token.clone()) { mut t =>
+        calls += 1u64
+        t.pick(10u64) == 3u64
+    }
+    let assert .Unknown { reason: .DriftedReplay, detail } = replay
+    assert detail.contains("reader") && detail.contains("writer") && calls == 0u64
+
+    let matching = verify.check(name: "reader", replay: token) { mut t => t.pick(10u64) == 3u64 }
+    assert matching is .Sampled { accepted: 1u64, .. }
+}
+
+test "named replay stops regress at the first mismatched suite" {
+    let good = std.tape.replay_token("writer", 7u64, [3u64])
+    let wrong = std.tape.replay_token("reader", 7u64, [3u64])
+    let calls: u64 = 0u64
+    let result = verify.check(name: "writer", trials: 1u64, regress: [good.clone(), wrong, good]) { mut t =>
+        calls += 1u64
+        t.pick(10u64) < 10u64
+    }
+    let assert .Unknown { reason: .DriftedReplay, detail } = result
+    assert detail.contains("regress[1]") && detail.contains("reader") && detail.contains("writer")
+    assert calls == 1u64
+}
+
+test "named replay rejects a blank suite before generating comparison inputs" {
+    let calls: u64 = 0u64
+    let result = verify.check_compare<u64, u64>(
+        .{ name: "writer", replay: std.tape.replay_token("", 7u64, [3u64]) },
+        { mut t =>
+            calls += 1u64
+            t.pick(10u64)
+        },
+        { x => x },
+        { x => x },
+    )
+    assert result is .Unknown { reason: .DriftedReplay, .. } && calls == 0u64
+}
+
 test "regress runs strictly before trials, stops on first failure, and vacuous runs return Unknown" {
     let ok1: str = std.tape.replay_token("rg", 1u64, [2u64])
     let ok2: str = std.tape.replay_token("rg", 2u64, [4u64])
