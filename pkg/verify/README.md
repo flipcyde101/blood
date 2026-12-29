@@ -63,6 +63,28 @@ default to `"property"` (`property` / `check`), `"compare"` (`compare` / `check_
 non-empty `options.name`, falling back to `"campaign"` (`"sweep"` for free `sweep`) only when both
 are empty.
 
+### Reading `ProofStats.Graph`
+
+`Proof.Proved` reports the graph the driver checked.
+
+- `states` counts distinct nodes and `edges` counts transitions, including revisits. Folded
+  exploration reports classes and their representative transitions. Refinement counts concrete
+  nodes and the model edges checked from each one.
+- `depth` starts at zero. Exploration records the deepest transition, even when it leads back to
+  a known state. Liveness and conformance use the greatest shortest distance from a root.
+  Refinement uses the deepest concrete node discovered, including stutter steps.
+- `folded` counts representative transitions whose successor differs from its canonical form.
+  It is zero outside folded exploration.
+- `sccs` counts strongly connected components as the liveness search finishes them, including
+  repeat visits across properties and strong fairness refinements.
+- `fair` counts components that can run forever and satisfy the fairness rules, once per distinct
+  set of states across properties. A deadlock can run forever by stuttering. Both `sccs` and
+  `fair` are zero outside liveness checks.
+
+For example, weak fairness can rule out the only cycle that avoids an `AlwaysEventually` goal,
+giving `fair: 0`. An `EventuallyAlways` goal can hold throughout two fair components and
+give `fair: 2` even with no fairness rules. Record the rules separately when reporting a proof.
+
 ## Drivers
 
 | File | Public API | Notes |
